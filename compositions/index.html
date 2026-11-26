@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compositions | World of Carnatic</title>
+<style>
+:root{color-scheme:dark;--bg:#080b13;--panel:#111827;--panel2:#172033;--line:#263247;--text:#f4f6fb;--muted:#9aa8bd;--accent:#8b9cff}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#18213b 0,#080b13 55%);color:var(--text);font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+header{max-width:1100px;margin:auto;padding:42px 22px 24px}
+.eyebrow{color:var(--accent);font-size:12px;font-weight:800;letter-spacing:2px;text-transform:uppercase}
+h1{font-size:clamp(30px,5vw,48px);margin:8px 0}
+p{color:var(--muted);line-height:1.6}
+main{max-width:1100px;margin:auto;padding:0 22px 50px}
+.toolbar{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}
+input{flex:1;min-width:190px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;color:var(--text);font:inherit;outline:none}
+input:focus{border-color:var(--accent)}
+button,.open-link{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:12px;padding:12px 16px;font:inherit;cursor:pointer;text-decoration:none}
+button:hover,.open-link:hover{border-color:var(--accent)}
+.status{font-size:13px;color:var(--muted);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.file{background:linear-gradient(145deg,#151e30,#101725);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0}
+.file-icon{font-size:25px;margin-bottom:15px}
+.file h2{font-size:16px;margin:0 0 7px;overflow-wrap:anywhere}
+.meta{font-size:12px;color:var(--muted);margin-bottom:16px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions button,.actions a{font-size:13px;padding:9px 12px}
+.viewer{display:none;margin-top:24px;background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.viewer.active{display:block}
+.viewer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.viewer-head strong{overflow-wrap:anywhere}
+#preview{width:100%;height:min(75vh,850px);border:0;background:#fff}
+#textPreview{display:none;white-space:pre-wrap;overflow:auto;max-height:75vh;padding:20px;color:var(--text);font:13px/1.6 ui-monospace,monospace}
+.empty{grid-column:1/-1;padding:30px;text-align:center;background:var(--panel);border:1px dashed var(--line);border-radius:16px;color:var(--muted)}
+footer{max-width:1100px;margin:auto;padding:0 22px 30px;color:var(--muted);font-size:12px}
+@media(max-width:520px){header{padding-top:30px}.toolbar>*{width:100%}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+ <div class="eyebrow">World of Carnatic</div>
+ <h1>Compositions</h1>
+ <p>Your collection of Carnatic compositions, notation and study files. New files added to the GitHub folder appear here automatically.</p>
+</header>
+<main>
+ <div class="toolbar">
+  <input id="search" type="search" placeholder="Search compositions…" aria-label="Search compositions">
+  <button id="refresh" type="button">↻ Refresh</button>
+ </div>
+ <div class="status" id="status" aria-live="polite">Loading files from GitHub…</div>
+ <section class="grid" id="files"></section>
+ <section class="viewer" id="viewer">
+  <div class="viewer-head"><strong id="viewerTitle">Preview</strong><button id="close" type="button">Close</button></div>
+  <iframe id="preview" title="File preview"></iframe>
+  <pre id="textPreview"></pre>
+ </section>
+</main>
+<footer>Files are discovered from the compositions folder on the main branch of the World of Carnatic repository. This page checks GitHub periodically; no manual file list or rebuild is needed.</footer>
+<script>
+const API='https://api.github.com/repos/TheCoder-creator/worldofcarnatic/contents/compositions?ref=main';
+const RAW='https://raw.githubusercontent.com/TheCoder-creator/worldofcarnatic/main/';
+const filesEl=document.getElementById('files');
+const statusEl=document.getElementById('status');
+const searchEl=document.getElementById('search');
+let allFiles=[];
+let lastSignature='';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+const ext=name=>(name.split('.').pop()||'').toLowerCase();
+function icon(file){const e=ext(file.name);if(e==='pdf')return '📄';if(['png','jpg','jpeg','gif','webp','svg'].includes(e))return '🖼️';if(['mp3','wav','ogg','m4a'].includes(e))return '🎵';if(['mp4','webm','mov'].includes(e))return '🎬';if(['txt','md','csv','json'].includes(e))return '📝';return '📁'}
+async function scan(path='compositions',collected=[]){
+ const url='https://api.github.com/repos/TheCoder-creator/worldofcarnatic/contents/'+path+'?ref=main';
+ const res=await fetch(url,{headers:{Accept:'application/vnd.github+json'}});
+ if(!res.ok)throw new Error(res.status===403?'GitHub API rate limit reached. Try again later.':'GitHub returned '+res.status);
+ const entries=await res.json();
+ for(const item of entries){
+  if(item.type==='dir')await scan(item.path,collected);
+  else if(item.type==='file'&&item.name.toLowerCase()!=='index.html')collected.push(item);
+ }
+ return collected;
+}
+function render(){
+ const q=searchEl.value.trim().toLowerCase();
+ const visible=allFiles.filter(f=>f.name.toLowerCase().includes(q)||f.path.toLowerCase().includes(q));
+ filesEl.innerHTML=visible.length?visible.map((f,i)=>'<article class="file"><div class="file-icon">'+icon(f)+'</div><h2>'+esc(f.name)+'</h2><div class="meta">'+esc(f.path)+' · '+size(f.size)+'</div><div class="actions"><button type="button" data-open="'+i+'" data-path="'+esc(f.path)+'">Preview</button><a class="open-link" href="'+RAW+f.path.split('/').map(encodeURIComponent).join('/')+'" target="_blank" rel="noopener">Open file ↗</a></div></article>').join(''):'<div class="empty">No matching files found.</div>';
+ filesEl.querySelectorAll('[data-open]').forEach(btn=>btn.addEventListener('click',()=>openFile(allFiles.find(f=>f.path===btn.dataset.path))));
+}
+async function openFile(file){
+ if(!file)return;
+ const url=RAW+file.path.split('/').map(encodeURIComponent).join('/');
+ const e=ext(file.name),frame=document.getElementById('preview'),txt=document.getElementById('textPreview');
+ document.getElementById('viewerTitle').textContent=file.name;
+ document.getElementById('viewer').classList.add('active');
+ frame.style.display='none';txt.style.display='none';frame.src='about:blank';txt.textContent='';
+ if(e==='pdf'){frame.style.display='block';frame.src=url}
+ else if(['png','jpg','jpeg','gif','webp','svg'].includes(e)){frame.style.display='block';frame.srcdoc='<style>body{margin:0;background:#111;display:grid;place-items:center;min-height:100vh}img{max-width:100%;max-height:100vh;object-fit:contain}</style><img src="'+url+'" alt="'+esc(file.name)+'">'}
+ else if(['txt','md','csv','json','xml','html','js','css'].includes(e)){
+  txt.style.display='block';txt.textContent='Loading…';
+  try{const r=await fetch(url);if(!r.ok)throw new Error('Could not load file');txt.textContent=await r.text()}catch(err){txt.textContent=err.message}
+ }else if(['mp3','wav','ogg','m4a','mp4','webm','mov'].includes(e)){
+  frame.style.display='block';frame.srcdoc='<style>body{background:#111;color:white;display:grid;place-items:center;min-height:90vh}audio,video{max-width:95%;max-height:80vh}</style><'+(['mp3','wav','ogg','m4a'].includes(e)?'audio':'video')+' controls src="'+url+'"></'+(['mp3','wav','ogg','m4a'].includes(e)?'audio':'video')+'>'
+ }else{window.open(url,'_blank','noopener')}
+ document.getElementById('viewer').scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function load(){
+ const button=document.getElementById('refresh');button.disabled=true;
+ try{
+  const found=await scan();
+  found.sort((a,b)=>a.name.localeCompare(b.name));
+  const signature=found.map(f=>f.path+':'+f.sha).join('|');
+  const changed=signature!==lastSignature;
+  allFiles=found;lastSignature=signature;render();
+  statusEl.textContent=found.length+' file'+(found.length===1?'':'s')+' found · '+(changed?'Library updated':'Up to date')+' · Checked '+new Date().toLocaleTimeString();
+ }catch(err){statusEl.textContent='Could not load compositions: '+err.message}
+ finally{button.disabled=false}
+}
+searchEl.addEventListener('input',render);
+document.getElementById('refresh').addEventListener('click',load);
+document.getElementById('close').addEventListener('click',()=>{document.getElementById('viewer').classList.remove('active');document.getElementById('preview').src='about:blank'});
+load();
+setInterval(load,120000);
+</script>
+</body>
+</html>
