@@ -27,7 +27,7 @@ h1{font-size:clamp(36px,6vw,64px);line-height:1.05;color:var(--tan-dark);margin:
 .results{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
 .file{min-width:0;background:var(--paper);border:1px solid #d9c9ad;border-radius:8px;overflow:hidden;box-shadow:0 4px 14px rgba(43,32,24,.07)}
 .file-preview{height:210px;background:#e9dfc9;border-bottom:1px solid #d9c9ad;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.file-preview iframe{width:100%;height:100%;border:0;background:white;pointer-events:none}
+.pdf-thumb{width:100%;height:100%;display:flex;align-items:flex-start;justify-content:center;overflow:hidden;background:#e9dfc9}.pdf-thumb canvas{display:block;max-width:100%;height:auto;box-shadow:0 2px 8px #0002}.pdf-pages{flex:1;overflow:auto;background:#d8cdb8;padding:18px;display:flex;flex-direction:column;align-items:center;gap:18px}.pdf-pages canvas{display:block;max-width:100%;height:auto;background:white;box-shadow:0 3px 12px #0003}.pdf-loading{padding:30px;color:#68513d;text-align:center}
 .file-preview img{width:100%;height:100%;object-fit:contain;padding:10px}
 .file-preview .file-type{font-size:48px;color:var(--tan-dark)}
 .file-info{padding:16px}
@@ -76,11 +76,13 @@ footer{padding:0 22px 28px;text-align:center;font-size:12px;color:#8c785f}
 <section class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="File viewer">
  <div class="viewer-panel">
   <div class="viewer-head"><strong id="viewerTitle">Composition</strong><button id="close" type="button">Close ✕</button></div>
-  <iframe id="preview" title="Composition viewer"></iframe>
+  <div id="pdfPages" class="pdf-pages" style="display:none"></div><iframe id="preview" title="Composition viewer" style="display:none"></iframe>
   <pre id="textPreview"></pre>
  </div>
 </section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 const API='https://api.github.com/repos/TheCoder-creator/worldofcarnatic/contents/';
 const RAW='https://raw.githubusercontent.com/TheCoder-creator/worldofcarnatic/main/';
 const filesEl=document.getElementById('files');
@@ -89,6 +91,7 @@ const searchEl=document.getElementById('search');
 const viewer=document.getElementById('viewer');
 const frame=document.getElementById('preview');
 const textPreview=document.getElementById('textPreview');
+const pdfPages=document.getElementById('pdfPages');
 let allFiles=[];
 let lastSignature='';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -113,21 +116,25 @@ function render(){
  filesEl.innerHTML=visible.length?visible.map(f=>{
   const e=ext(f.name),url=fileUrl(f);
   let preview='';
-  if(e==='pdf')preview='<iframe loading="lazy" title="'+esc(f.name)+' preview" src="'+url+'#toolbar=0&navpanes=0&scrollbar=0&view=FitH"></iframe>';
+  if(e==='pdf')preview='<div class="pdf-thumb" data-pdf-thumb="'+esc(f.path)+'"><span class="file-type">Loading notes…</span></div>';
   else if(['png','jpg','jpeg','gif','webp'].includes(e))preview='<img loading="lazy" src="'+url+'" alt="'+esc(f.name)+'">';
   else preview='<div class="file-type">'+icon(f)+'</div>';
   return '<article class="file"><div class="file-preview">'+preview+'</div><div class="file-info"><h2>'+esc(f.name)+'</h2><div class="meta">'+esc(f.path)+' · '+size(f.size)+'</div><button class="action" type="button" data-path="'+esc(f.path)+'">Open composition</button></div></article>';
  }).join(''):'<div class="empty">No files match “'+esc(searchEl.value.trim())+'”. Try another search.</div>';
  filesEl.querySelectorAll('[data-path]').forEach(btn=>btn.addEventListener('click',()=>openFile(allFiles.find(f=>f.path===btn.dataset.path))));
+ filesEl.querySelectorAll('[data-pdf-thumb]').forEach(el=>renderPdfThumb(allFiles.find(f=>f.path===el.dataset.pdfThumb),el));
 }
-function showFrame(src){textPreview.style.display='none';frame.style.display='block';frame.src=src}
+function showFrame(src){pdfPages.style.display='none';textPreview.style.display='none';frame.style.display='block';frame.src=src}
+async function renderPdfThumb(file,container){if(!file||!window.pdfjsLib)return;try{const pdf=await pdfjsLib.getDocument(fileUrl(file)).promise;const page=await pdf.getPage(1);const base=page.getViewport({scale:1});const scale=Math.min((container.clientWidth||250)/base.width,195/base.height);const viewport=page.getViewport({scale});const canvas=document.createElement('canvas');canvas.width=viewport.width;canvas.height=viewport.height;canvas.style.width=viewport.width+'px';canvas.style.height=viewport.height+'px';container.replaceChildren(canvas);await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise}catch(e){container.textContent='Preview unavailable'}}
+async function renderPdfDocument(url){pdfPages.style.display='flex';frame.style.display='none';textPreview.style.display='none';pdfPages.innerHTML='<div class="pdf-loading">Opening notes…</div>';try{const pdf=await pdfjsLib.getDocument(url).promise;pdfPages.innerHTML='';for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const base=page.getViewport({scale:1});const scale=Math.min(1.5,(pdfPages.clientWidth-36)/base.width);const viewport=page.getViewport({scale});const canvas=document.createElement('canvas');canvas.width=Math.floor(viewport.width);canvas.height=Math.floor(viewport.height);canvas.style.width=viewport.width+'px';canvas.style.height=viewport.height+'px';pdfPages.appendChild(canvas);await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise}}catch(e){pdfPages.innerHTML='<div class="pdf-loading">Could not display this PDF inline. '+esc(e.message)+'</div>'}}
 async function openFile(file){
  if(!file)return;
  const url=fileUrl(file),e=ext(file.name);
  document.getElementById('viewerTitle').textContent=file.name;
  viewer.classList.add('active');document.body.style.overflow='hidden';
- frame.src='about:blank';frame.style.display='none';textPreview.style.display='none';textPreview.textContent='';
- if(['txt','md','csv','json','xml','html','js','css','py','yaml','yml','log','abc','ly'].includes(e)){
+ frame.src='about:blank';frame.style.display='none';pdfPages.style.display='none';pdfPages.innerHTML='';textPreview.style.display='none';textPreview.textContent='';
+ if(e==='pdf'){await renderPdfDocument(url)}
+ else if(['txt','md','csv','json','xml','html','js','css','py','yaml','yml','log','abc','ly'].includes(e)){
   textPreview.style.display='block';textPreview.textContent='Loading file…';
   try{const r=await fetch(url);if(!r.ok)throw new Error('Could not load file');textPreview.textContent=await r.text()}
   catch(err){textPreview.textContent='Unable to preview this file: '+err.message}
@@ -138,7 +145,7 @@ async function openFile(file){
   showFrame('about:blank');frame.srcdoc='<html><style>body{margin:0;min-height:100vh;background:#F4EFDD;display:grid;place-items:center}'+tag+'{width:90%;max-height:85vh}</style><body><'+tag+' controls src="'+url+'"></'+tag+'></body></html>';
  }else showFrame(url);
 }
-function closeViewer(){viewer.classList.remove('active');frame.src='about:blank';frame.srcdoc='';textPreview.textContent='';document.body.style.overflow=''}
+function closeViewer(){viewer.classList.remove('active');frame.src='about:blank';frame.srcdoc='';pdfPages.innerHTML='';pdfPages.style.display='none';textPreview.textContent='';document.body.style.overflow=''}
 async function load(){
  try{
   const found=await scan();found.sort((a,b)=>a.name.localeCompare(b.name));
